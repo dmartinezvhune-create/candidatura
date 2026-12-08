@@ -460,7 +460,7 @@
       <input type="file" name="video_archivo" id="video" accept="video/*,.mp4,.mov,.webm" class="hidden">
       <svg viewBox="0 0 24 24" fill="none" stroke="#C9A84C" stroke-width="1.4"><rect x="3" y="6" width="13" height="12" rx="1.5"/><path d="m16 10 5-3v10l-5-3"/></svg>
       <div class="big">Sube tu vídeo aquí</div>
-      <div class="small">MP4, MOV o WEBM · solo archivos ligeros</div>
+      <div class="small">MP4, MOV o WEBM · hasta 30 MB</div>
       <div class="fname" id="fname-video"></div>
     </label>
     <div class="field" style="margin-top:22px"><label>O pega el enlace a tu vídeo</label><input type="url" name="video_enlace" id="video-link" placeholder="Loom, YouTube oculto, Google Drive, WeTransfer..."></div>
@@ -477,7 +477,7 @@
       <input type="file" name="roleplay_archivo" id="roleplay" accept="audio/*,video/*,.mp3,.m4a,.wav,.ogg,.opus,.mp4,.mov,.webm" class="hidden">
       <svg viewBox="0 0 24 24" fill="none" stroke="#C9A84C" stroke-width="1.4"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
       <div class="big">Sube el audio o vídeo del role play</div>
-      <div class="small">MP3, M4A, WAV, OGG, MP4 o MOV · solo archivos ligeros</div>
+      <div class="small">MP3, M4A, WAV, OGG, MP4 o MOV · hasta 30 MB</div>
       <div class="fname" id="fname-roleplay"></div>
     </label>
     <div class="field" style="margin-top:22px"><label>O pega el enlace a la grabación</label><input type="url" name="roleplay_enlace" id="roleplay-link" placeholder="Loom, YouTube oculto, Google Drive, WeTransfer..."></div>
@@ -616,7 +616,7 @@
       if(link&&!/^https?:\/\/\S+\.\S+/.test(link)){err('El enlace no parece válido. Cópialo completo, empezando por https.');return false}
     }
     else if(r==='cv'){const f=document.getElementById('cv').files[0];if(!f){err('Adjunta tu CV para continuar.');return false}
-      if(totalSize()>LIMIT){err('Entre el CV, el vídeo y el role play superas los 8 MB que admite el envío. Vuelve atrás y cambia el vídeo o el role play por un enlace.');return false}}
+      if(totalSize()>LIMIT){err('Entre el CV, el vídeo y el role play superas los 30 MB que admite el envío. Vuelve atrás y cambia el vídeo o el role play por un enlace.');return false}}
     else if(r==='rgpd'){if(!document.getElementById('rgpd').checked){err('Necesitamos tu consentimiento para tratar tu candidatura.');return false}}
     err('');return true;
   }
@@ -665,7 +665,7 @@
   });
 
   // Vídeo y role play
-  const LIMIT=8*1024*1024;
+  const LIMIT=30*1024*1024;
   function totalSize(){return ['cv','video','roleplay'].reduce((a,id)=>{const f=document.getElementById(id).files[0];return a+(f?f.size:0)},0)}
   function setupMedia(id,re,label){
     const inp=document.getElementById(id),dz=document.getElementById('drop-'+id),fn=document.getElementById('fname-'+id);
@@ -673,7 +673,7 @@
       const f=inp.files[0]; if(!f){fn.textContent='';dz.classList.remove('ok');return}
       if(!re.test(f.name)&&!/^(audio|video)\//.test(f.type)){inp.value='';fn.textContent='';dz.classList.remove('ok');err('Ese formato no es válido para '+label+'.');return}
       if(totalSize()>LIMIT){inp.value='';fn.textContent='';dz.classList.remove('ok');
-        err('El archivo pesa '+(f.size/1024/1024).toFixed(1)+' MB y el envío admite 8 MB en total. Súbelo a Loom, YouTube en modo oculto o Google Drive y pega el enlace abajo.');return}
+        err('El archivo pesa '+(f.size/1024/1024).toFixed(1)+' MB y el envío admite 30 MB en total. Súbelo a Loom, YouTube en modo oculto o Google Drive y pega el enlace abajo.');return}
       fn.textContent='✓ '+f.name+' · '+(f.size/1024/1024).toFixed(2)+' MB'; dz.classList.add('ok'); err('');
     }
     inp.addEventListener('change',show);
@@ -821,29 +821,30 @@
   }
 
   // ===== CONFIGURACIÓN DE ENVÍO =====
-  // En GitHub Pages (o cualquier web que no sea Netlify) se envía con FormSubmit directo al correo de talento.
-  // En Netlify se usa Netlify Forms. Se detecta solo según dónde esté colgado.
+  // Pega aquí la URL de la aplicación web de Google Apps Script (termina en /exec).
+  const GOOGLE_SCRIPT_URL='https://script.google.com/macros/s/AKfycbz_-N-F-BKiTbr6OmhOIJz1a_X-F0oTYNnrkZd0njlAyauvRCZzg5RiTrR7SczpKMdEcA/exec';
   const EMAIL_TALENTO='talento@closersearch.com';
-  const USA_FORMSUBMIT=!/closersearch\.com$|netlify\.app$/.test(location.hostname);
 
-  // Vuelta de FormSubmit tras el envío
-  const qs=new URLSearchParams(location.search);
-  if(qs.get('enviado')==='1'){
-    const n=qs.get('n'); if(n)document.getElementById('firstname').textContent=n;
-    cur=DONE; setTimeout(render,0);
+  function leerBase64(file){return new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(file)})}
+
+  async function enviarGoogle(){
+    const fields={};
+    for(const [k,v] of new FormData(form).entries()){
+      if(v instanceof File)continue;
+      if(['form-name','bot-field','_honey'].includes(k))continue;
+      fields[k]=v;
+    }
+    const files=[];
+    for(const id of ['cv','video','roleplay']){
+      const inp=document.getElementById(id), f=inp.files[0];
+      if(f)files.push({field:inp.name,name:f.name,type:f.type,data:await leerBase64(f)});
+    }
+    const res=await fetch(GOOGLE_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fields,files})});
+    const out=await res.json();
+    if(!out.ok)throw new Error(out.error||'error');
   }
 
-  function enviarFormSubmit(){
-    const extra={
-      _subject:'Nueva candidatura · '+groupVals('puesto').join(', ')+' · '+val('nombre').trim()+' · Nota '+document.getElementById('a-nota').value,
-      _template:'table', _captcha:'false', _replyto:val('email').trim(),
-      _next:location.origin+location.pathname+'?enviado=1&n='+encodeURIComponent((val('nombre').trim().split(/\s+/)[0]||''))
-    };
-    Object.entries(extra).forEach(([k,v])=>{const i=document.createElement('input');i.type='hidden';i.name=k;i.value=v;form.appendChild(i)});
-    ['form-name','bot-field'].forEach(n=>{const i=form.querySelector('[name="'+n+'"]');if(i)i.disabled=true});
-    form.action='https://formsubmit.co/'+EMAIL_TALENTO;
-    HTMLFormElement.prototype.submit.call(form);
-  }
+  function files_pesados(){return totalSize()>3*1024*1024}
 
   // Envío
   form.addEventListener('submit',async e=>{
@@ -855,10 +856,11 @@
     document.getElementById('h-fecha').value=new Date().toLocaleString('es-ES');
     try{analizar()}catch(x){document.getElementById('a-informe').value='No se pudo calcular el análisis automático'}
     const btn=document.getElementById('send'); btn.disabled=true; btn.innerHTML='Enviando tu candidatura...';
-    if(USA_FORMSUBMIT){if(document.querySelector('input[name="_honey"]').value)return;enviarFormSubmit();return}
+    if(document.querySelector('input[name="_honey"]').value)return;
     try{
-      const res=await fetch('/',{method:'POST',body:new FormData(form)});
-      if(!res.ok)throw new Error(res.status);
+      if(files_pesados())btn.innerHTML='Subiendo tus archivos, puede tardar un minuto...';
+      if(GOOGLE_SCRIPT_URL.startsWith('https://')){await enviarGoogle()}
+      else{const res=await fetch('/',{method:'POST',body:new FormData(form)});if(!res.ok)throw new Error(res.status)}
       const fn=val('nombre').trim().split(/\s+/)[0];
       if(fn)document.getElementById('firstname').textContent=fn.charAt(0).toUpperCase()+fn.slice(1);
       cur=DONE; render();
